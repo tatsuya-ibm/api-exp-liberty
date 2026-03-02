@@ -1,0 +1,73 @@
+version: '3.8'
+
+services:
+  # PostgreSQLデータベース
+  postgres:
+    image: postgres:15
+    container_name: bankdb-postgres
+    environment:
+      POSTGRES_DB: bankdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ../api-proc/db/migration:/docker-entrypoint-initdb.d
+    networks:
+      - bank-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # API-PROC（プロセス系API）
+  api-proc:
+    image: api-proc:1.0
+    container_name: api-proc
+    ports:
+      - "9081:9081"
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=bankdb
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - bank-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9081/api-proc/api/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # API-EXP（エクスペリエンス系API）
+  api-exp:
+    build: .
+    container_name: api-exp
+    ports:
+      - "9082:9082"
+      - "9444:9444"
+    environment:
+      - api.proc.base.url=http://api-proc:9081/api-proc/api
+      - api.proc.connect.timeout=5000
+      - api.proc.read.timeout=10000
+    depends_on:
+      api-proc:
+        condition: service_healthy
+    networks:
+      - bank-network
+
+volumes:
+  postgres-data:
+
+networks:
+  bank-network:
+    driver: bridge
+
+# Made with Bob
